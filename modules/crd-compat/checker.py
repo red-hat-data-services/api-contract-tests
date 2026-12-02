@@ -204,12 +204,13 @@ def compare_schema(path: str, baseline: Any, candidate: Any, findings: list[Find
             ))
 
         # A Kubernetes int-or-string field has no top-level type, so the check
-        # above cannot see it lose one of its two alternatives. The marker is
-        # the signal; the union composition itself is not parsed.
+        # above cannot see it lose one of its two alternatives. Any single
+        # candidate type is a narrowing, whatever it is; the marker is the
+        # signal, and the union composition itself is not parsed.
         if (
             baseline.get("x-kubernetes-int-or-string") is True
             and baseline_type is None
-            and candidate_type in ("integer", "string")
+            and candidate_type is not None
             and candidate.get("x-kubernetes-int-or-string") is not True
         ):
             findings.append(finding(

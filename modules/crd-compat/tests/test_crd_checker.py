@@ -115,6 +115,8 @@ INTEGER_ONLY_MARKER_FALSE = """type: integer
 """
 STRING_ONLY = """type: string
 """
+NUMBER_ONLY = """type: number
+"""
 UNMARKED_ANYOF = """anyOf:
                         - type: integer
                         - type: string
@@ -172,6 +174,18 @@ class TestCRDCompatChecker:
         self.commit(message)
         return self.git("rev-parse", "HEAD").stdout.strip()
 
+    def assert_single_type_changed(self, report, text):
+        """Assert the report carries exactly one type-changed finding on the
+        numProcPerNode field, and nothing else."""
+        findings = report["baselines"][0]["findings"]
+        assert len(findings) == 1
+        assert findings[0] == {
+            "id": "type-changed",
+            "path": TRAINER_FIELD_PATH,
+            "text": text,
+            "severity": "error",
+        }
+
     def check(self, enforce=True, baseline=None, extra=()):
         output = self.work / f"report-{len(list(self.work.iterdir()))}"
         args = [
@@ -218,48 +232,42 @@ class TestCRDCompatChecker:
         result, report = self.check(baseline=baseline)
         assert result.returncode == 1
         assert report["status"] == "breaking"
-        findings = report["baselines"][0]["findings"]
-        assert len(findings) == 1
-        assert findings[0] == {
-            "id": "type-changed",
-            "path": TRAINER_FIELD_PATH,
-            "text": "changed type from 'integer-or-string' to 'integer'",
-            "severity": "error",
-        }
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'integer'")
 
     def test_int_or_string_narrowed_to_string_is_breaking(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ANYOF), "numProcPerNode accepts integer or string")
         self.write(trainer_crd(STRING_ONLY))
         result, report = self.check(baseline=baseline)
         assert result.returncode == 1
-        findings = report["baselines"][0]["findings"]
-        assert len(findings) == 1
-        assert findings[0]["id"] == "type-changed"
-        assert findings[0]["text"] == "changed type from 'integer-or-string' to 'string'"
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'string'")
+
+    def test_int_or_string_narrowed_to_number_is_breaking(self):
+        baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ANYOF), "numProcPerNode accepts integer or string")
+        self.write(trainer_crd(NUMBER_ONLY))
+        result, report = self.check(baseline=baseline)
+        assert result.returncode == 1
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'number'")
 
     def test_marker_only_int_or_string_narrowed_is_breaking(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_MARKER_ONLY), "numProcPerNode accepts integer or string")
         self.write(trainer_crd(INTEGER_ONLY))
         result, report = self.check(baseline=baseline)
         assert result.returncode == 1
-        assert any(item["id"] == "type-changed" and item["path"] == TRAINER_FIELD_PATH
-                   for item in report["baselines"][0]["findings"])
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'integer'")
 
     def test_all_of_wrapped_int_or_string_narrowed_is_breaking(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ALLOF), "numProcPerNode accepts integer or string")
         self.write(trainer_crd(INTEGER_ONLY))
         result, report = self.check(baseline=baseline)
         assert result.returncode == 1
-        assert any(item["id"] == "type-changed" and item["path"] == TRAINER_FIELD_PATH
-                   for item in report["baselines"][0]["findings"])
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'integer'")
 
     def test_int_or_string_narrowed_with_marker_false_is_breaking(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ANYOF), "numProcPerNode accepts integer or string")
         self.write(trainer_crd(INTEGER_ONLY_MARKER_FALSE))
         result, report = self.check(baseline=baseline)
         assert result.returncode == 1
-        assert any(item["id"] == "type-changed" and item["path"] == TRAINER_FIELD_PATH
-                   for item in report["baselines"][0]["findings"])
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'integer'")
 
     def test_int_or_string_narrowing_report_only_records_findings(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ANYOF), "numProcPerNode accepts integer or string")
@@ -267,10 +275,7 @@ class TestCRDCompatChecker:
         result, report = self.check(enforce=False, baseline=baseline)
         assert result.returncode == 0
         assert report["status"] == "breaking"
-        findings = report["baselines"][0]["findings"]
-        assert len(findings) == 1
-        assert findings[0]["id"] == "type-changed"
-        assert findings[0]["path"] == TRAINER_FIELD_PATH
+        self.assert_single_type_changed(report, "changed type from 'integer-or-string' to 'integer'")
 
     def test_unchanged_int_or_string_is_compatible(self):
         baseline = self.commit_baseline(trainer_crd(INT_OR_STRING_ANYOF), "numProcPerNode accepts integer or string")
